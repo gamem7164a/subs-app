@@ -33,7 +33,13 @@
     ['Instagram', ['instagram']],
     ['Discord', ['discord']],
     ['Surfshark', ['surfshark']],
-    ['Duolingo', ['duolingo']]
+    ['Duolingo', ['duolingo']],
+    ['Roblox', ['roblox']],
+    ['Canva', ['canva']],
+    ['Twitch', ['twitch']],
+    ['Tinder', ['tinder']],
+    ['NordVPN', ['nordvpn']],
+    ['Perplexity', ['perplexity']]
   ];
 
   var NOT_NAME = [
@@ -149,9 +155,71 @@
     return true;
   }
 
+  // OCR이 금액 숫자 0을 O, 1을 l로 읽은 경우를 고친다(통화 기호 뒤나 '결제 예정' 앞에서만).
+  function fixDigits(s) {
+    function fx(t) { return t.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1'); }
+    s = s.replace(/([₩￦W#\\]\s*)([0-9OoIl|][0-9OoIl|,.]{1,9})/g, function (m, a, b) { return /\d/.test(b) ? a + fx(b) : m; });
+    s = s.replace(/(\d[0-9OoIl|,.]{1,9})(\s*(?:원|결제\s*예정))/g, function (m, a, b) { return fx(a) + b; });
+    return s;
+  }
+
+  var GP_ANCHOR = /다\s*음\s*결\s*[제재]|결\s*[제재]\s*예\s*정/;
+  var GP_SKIP = /요금제에\s*포함|포함된\s*항목|^활성$|^만료|^구독$|정기\s*결제|결제\s*및\s*구독/;
+
+  // 구글 플레이 '정기 결제' 목록: '앱 이름 / 상품명 / 다음 결제: 날짜에 금액 결제 예정' 묶음을 하나씩 읽는다.
+  // 금액을 못 읽어도 항목은 남겨서(금액 0) 빠지는 서비스가 없게 한다.
+  function parseGooglePlay(lines, today) {
+    var items = [];
+    for (var i = 0; i < lines.length; i++) {
+      if (!GP_ANCHOR.test(lines[i])) continue;
+      var block = lines[i], used = i;
+      // '다음 결제: 날짜에'와 '₩금액 결제 예정'이 두 줄로 갈린 경우 합친다.
+      var nx = lines[i + 1];
+      if (nx && !/다\s*음\s*결/.test(nx) && (/결\s*[제재]\s*예\s*정/.test(nx) || /^[₩￦W#\\]?\s*[\d,.OoIl]+\s*(원)?$/.test(nx)) && !/결\s*[제재]\s*예\s*정/.test(lines[i])) {
+        block += ' ' + nx; used = i + 1;
+      }
+      var fixed = fixDigits(block);
+      var pm = findPrice(fixed);
+      var price = pm ? pm.price : 0;
+      if (!pm) {
+        var noDate = fixed.replace(/20\d{2}\s*[.\-\/년]\s*\d{1,2}\s*[.\-\/월]\s*\d{1,2}\s*[.일]?/g, ' ');
+        var bm = /(\d{1,3}(?:[,.]\d{3})+|\d{3,6})/.exec(noDate);
+        if (bm) { var v = parseInt(bm[1].replace(/[,.]/g, ''), 10); if (v >= 100 && v <= 500000) price = v; }
+      }
+      var date = findDate(fixed, today);
+
+      // 이름: 바로 위 두 줄(앱 이름, 상품명) 중 앱 이름을 우선
+      var name = null, cands = [];
+      for (var j = i - 1; j >= Math.max(0, i - 3); j--) {
+        if (GP_ANCHOR.test(lines[j])) break;
+        if (GP_SKIP.test(lines[j])) continue;
+        cands.unshift(lines[j]);
+      }
+      cands = cands.slice(-2);
+      for (var c = 0; !name && c < cands.length; c++) if (canonical(cands[c])) name = canonical(cands[c]);
+      for (c = 0; !name && c < cands.length; c++) if (isNameLine(cands[c])) name = shortName(cleanName(cands[c]));
+      if (!name && cands.length) name = shortName(cleanName(cands[0])) || null;
+      if (!name) name = '이름 확인 필요';
+
+      items.push({ name: name, price: price, date: date, trial: /무료\s*체험|무료\s*평가|free\s*trial/i.test(block), yearly: !!(pm && pm.yearly) });
+      i = used;
+    }
+    return items;
+  }
+
   function parse(text, today, opts) {
     var lines = String(text || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
     var items = [];
+
+    // 구글 플레이 목록이면 전용 규칙을 쓴다.
+    if (lines.some(function (l) { return /다\s*음\s*결\s*[제재]/.test(l); }) && lines.some(function (l) { return /결\s*[제재]\s*예\s*정/.test(l); })) {
+      var gpItems = parseGooglePlay(lines, today);
+      if (gpItems.length) {
+        var seenG = {}, outG = [];
+        gpItems.forEach(function (it) { var k = nospace(it.name) + '|' + it.price; if (!seenG[k]) { seenG[k] = 1; outG.push(it); } });
+        return outG;
+      }
+    }
 
     for (var i = 0; i < lines.length; i++) {
       var pm = findPrice(lines[i]);
