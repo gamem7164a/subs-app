@@ -149,7 +149,7 @@
     return true;
   }
 
-  function parse(text, today) {
+  function parse(text, today, opts) {
     var lines = String(text || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
     var items = [];
 
@@ -192,11 +192,64 @@
       seen[key] = true;
       out.push(it);
     });
+    // 구글 플레이 목록 구성이 아니고, 이름이 사전에 없는 항목뿐이면 서비스 화면 방식을 먼저 쓴다.
+    var gpLayout = /다음\s*결제[\s\S]*결제\s*예정/.test(String(text || ''));
+    if (!out.length || (!gpLayout && out.every(function (it) { return !canonical(it.name); }))) {
+      var svc = parseServiceScreen(text, today, opts);
+      if (svc.length) out = svc;
+    }
     return out;
   }
 
+  // 구글 플레이 목록이 아니라 서비스 자체의 결제 화면(Claude, 유튜브 프리미엄 등)일 때:
+  // 화면 전체에서 서비스 이름, 다음 결제일, 금액을 각각 찾는다.
+  function parseServiceScreen(text, today, opts) {
+    var rate = (opts && opts.usdRate) || 1400;
+    var raw = String(text || '');
+    var lines = raw.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    var flat = nospace(raw);
+    if (!flat) return [];
+
+    // 서비스 이름: 사전에 있는 이름 중 화면에 가장 많이 나오는 것
+    var best = null, bestCount = 0;
+    KNOWN.forEach(function (k) {
+      var c = 0;
+      k[1].forEach(function (key) {
+        var from = 0, at;
+        while ((at = flat.indexOf(key, from)) !== -1) { c++; from = at + key.length; }
+      });
+      if (c > bestCount) { best = k[0]; bestCount = c; }
+    });
+    if (!best) return [];
+
+    // 다음 결제일: '갱신/다음 결제/renews' 줄과 그 다음 줄을 합쳐서 본다
+    var date = null, i;
+    var KEY = /갱신|다음\s*(결제|청구)|결제\s*예정|결제일|renews?|next\s*(billing|payment)|다음\s*날짜/i;
+    for (i = 0; i < lines.length && !date; i++) {
+      if (KEY.test(lines[i])) {
+        date = findDate(lines[i] + ' ' + (lines[i + 1] || '') + ' ' + (lines[i + 2] || ''), today);
+      }
+    }
+
+    // 금액: 원화 먼저, 없으면 달러를 환율로 바꾼다
+    var price = null, usd = false;
+    for (i = 0; i < lines.length && price === null; i++) {
+      var fp = findPrice(lines[i]);
+      if (fp && !/^(over|up to)\b/i.test(lines[i])) price = fp.price;
+    }
+    if (price === null) {
+      for (i = 0; i < lines.length && price === null; i++) {
+        var um = /(?:US\s*\$|USD|\$)\s*(\d{1,4}(?:\.\d{1,2})?)/i.exec(lines[i]);
+        if (um && +um[1] > 0) { price = Math.round(parseFloat(um[1]) * rate / 10) * 10; usd = true; }
+      }
+    }
+    if (price === null) return [];
+
+    return [{ name: best, price: price, date: date, trial: /무료\s*체험|free\s*trial/i.test(raw), yearly: false, usd: usd, fromService: true }];
+  }
+
   return {
-    parse: parse, findPrice: findPrice, findDate: findDate, canonical: canonical,
+    parse: parse, parseServiceScreen: parseServiceScreen, findPrice: findPrice, findDate: findDate, canonical: canonical,
     isNameLine: isNameLine, cleanName: cleanName
   };
 });
