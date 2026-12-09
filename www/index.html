@@ -243,6 +243,15 @@
 </style>
 </head>
 <body>
+<div id="permGate" hidden style="position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.55);display:flex;align-items:flex-end;justify-content:center;padding:16px;padding-bottom:max(16px, env(safe-area-inset-bottom, 0px))">
+  <div style="background:var(--card);color:var(--text-primary);border-radius:18px;padding:20px;max-width:440px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,0.3)">
+    <p style="font-size:17px;font-weight:700;margin:0 0 8px">사용 시간 분석을 켜 주세요</p>
+    <p style="font-size:14px;line-height:1.6;color:var(--text-secondary);margin:0 0 6px">구독한 앱을 얼마나 쓰는지 보고, 안 쓰는 구독은 해지를 추천해 드려요.</p>
+    <p style="font-size:14px;line-height:1.6;color:var(--text-secondary);margin:0 0 14px">아래 버튼을 누르면 설정이 열려요. 목록에서 <b>내 구독 관리</b>를 눌러 <b>사용 정보 접근 허용</b>을 켜고 돌아오면 끝이에요. 기록은 이 폰 안에서만 분석해요.</p>
+    <button id="permGo" style="width:100%;border:none;border-radius:12px;padding:13px;font-size:15px;font-weight:700;background:var(--purple-600);color:#fff;font-family:inherit;cursor:pointer">허용하러 가기</button>
+    <button id="permLater" style="width:100%;border:none;border-radius:12px;padding:11px;margin-top:6px;font-size:14px;background:transparent;color:var(--text-muted);font-family:inherit;cursor:pointer">나중에 할게요</button>
+  </div>
+</div>
 <div id="offlineGate" hidden style="position:fixed;inset:0;z-index:99999;background:var(--bg,#1a1a1a);color:var(--text-primary,#fff);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:inherit">
   <div style="font-size:19px;font-weight:600">인터넷에 연결되어 있지 않아요</div>
   <div style="font-size:14px;line-height:1.6;opacity:.75">이 앱은 인터넷에 연결되어야 사용할 수 있어요.<br>Wi-Fi나 모바일 데이터를 켜 주세요.</div>
@@ -737,7 +746,7 @@
       if (!p.granted) {
         box.innerHTML = savedHtml + '<div class="u-perm">구독한 앱을 얼마나 쓰는지 보려면 <b>사용 정보 접근</b>을 켜 주세요. 설정 화면이 열리면 목록에서 \'내 구독 관리\'를 찾아 허용으로 바꾸고 돌아오면 돼요. 사용 기록은 이 폰 안에서만 분석하고 밖으로 보내지 않아요.' +
           '<div class="u-actions"><button class="u-btn go" id="usagePermBtn">사용 정보 접근 허용하기</button></div></div>';
-        document.getElementById('usagePermBtn').addEventListener('click', function () { st.openSettings(); });
+        document.getElementById('usagePermBtn').addEventListener('click', function () { permWaiting = true; st.openSettings(); });
         usageBusy = false;
         return;
       }
@@ -801,6 +810,34 @@
     }).then(function () { usageBusy = false; });
   }
 
+
+  // 앱을 켤 때 사용 시간 권한이 꺼져 있으면 안내 창을 띄운다. 허용되면 자동으로 닫힌다.
+  // 안드로이드는 이 권한의 시스템 허용 창을 주지 않아서, 설정 화면으로 바로 보내는 방식이다.
+  var permLaterThisRun = false, permWaiting = false;
+  function checkPermGate() {
+    var st = stPlugin(), gate = document.getElementById('permGate');
+    if (!st || !gate) return;
+    st.hasPermission().then(function (p) {
+      if (p.granted) {
+        var wasOpen = !gate.hidden;
+        gate.hidden = true;
+        if (wasOpen || permWaiting) { permWaiting = false; renderUsage(); }
+      } else if (!permLaterThisRun) {
+        gate.hidden = false;
+      }
+    }, function () {});
+  }
+  document.getElementById('permGo').addEventListener('click', function () {
+    var st = stPlugin(); if (!st) return;
+    permWaiting = true;
+    st.openSettings();
+  });
+  document.getElementById('permLater').addEventListener('click', function () {
+    permLaterThisRun = true;
+    document.getElementById('permGate').hidden = true;
+  });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) checkPermGate(); });
+  setTimeout(checkPermGate, 600);
   // 설정에서 권한을 켜고 돌아오면 다시 읽는다.
   document.addEventListener('visibilitychange', function () { if (!document.hidden) renderUsage(); });
 
