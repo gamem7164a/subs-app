@@ -435,6 +435,22 @@
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(subs)); } catch (e) { console.error('저장 실패', e); }
   }
 
+  // 온라인 가격표: 앱이 켜질 때 GitHub의 prices.json을 받아 인식기에 넘긴다. 실패하면 저장해 둔 것이나 기본값을 쓴다.
+  var PRICES_URL = 'https://raw.githubusercontent.com/gamem7164a/subs-app/main/prices.json';
+  (function () {
+    try { var c = JSON.parse(localStorage.getItem('subs_prices_v1')); if (c && window.SubParser) SubParser.setPriceDB(c); } catch (e) {}
+    if (!window.fetch) return;
+    var ctl = window.AbortController ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
+    fetch(PRICES_URL + '?t=' + Date.now(), ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (db) {
+        clearTimeout(t);
+        if (!db || !db.services || !window.SubParser) return;
+        SubParser.setPriceDB(db);
+        try { localStorage.setItem('subs_prices_v1', JSON.stringify(db)); } catch (e) {}
+      }).catch(function () { clearTimeout(t); });
+  })();
   var subs = loadSubs();
   // 카테고리를 세분화했으므로 예전 분류(생산성, 기타, 없는 분류)는 이름으로 다시 나눈다.
   (function () {

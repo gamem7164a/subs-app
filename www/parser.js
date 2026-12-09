@@ -325,30 +325,152 @@
   }
 
 
-  // 공식 가격표(달러, 세금 별도). 한국은 부가세 10%가 붙는다. 출처: claude.com/pricing (2026년 12월 확인)
-  var PLAN_TABLE = {
-    'Claude': [
-      { re: /ultra|max\s*20|20\s*x/i, name: 'Claude Max 20x', usd: 200 },
-      { re: /max/i, name: 'Claude Max 5x', usd: 100 },
-      { re: /pro/i, name: 'Claude Pro', usd: 20, usdYearly: 17 }
-    ]
+  // 금액이 안 보이는 결제 화면용 가격표. 앱이 켜질 때 GitHub의 prices.json을 받아 바꾼다(setPriceDB).
+  // 아래는 받지 못했을 때 쓰는 기본값이다.
+  var PRICE_DB = {
+    "updated": "2026-12-09",
+    "usdRate": 1400,
+    "services": {
+      "Claude": {
+        "src": "claude.com/pricing, 2026년 12월",
+        "plans": [
+          {
+            "match": "ultra|max\\s*20|20\\s*x",
+            "name": "Claude Max 20x",
+            "usd": 200,
+            "vat": 0.1
+          },
+          {
+            "match": "max",
+            "name": "Claude Max 5x",
+            "usd": 100,
+            "vat": 0.1
+          },
+          {
+            "match": "pro",
+            "name": "Claude Pro",
+            "usd": 20,
+            "usdYearly": 17,
+            "vat": 0.1
+          }
+        ]
+      },
+      "ChatGPT": {
+        "src": "한국 원화 가격, 2026년 10월",
+        "plans": [
+          {
+            "match": "pro\\s*500",
+            "name": "ChatGPT Pro 500",
+            "usd": 500,
+            "vat": 0.1
+          },
+          {
+            "match": "pro\\s*100",
+            "name": "ChatGPT Pro 100",
+            "krw": 159000
+          },
+          {
+            "match": "pro",
+            "name": "ChatGPT Pro",
+            "krw": 299000,
+            "note": "Pro는 단계가 여러 개라 Pro 200 기준으로 넣었어요."
+          },
+          {
+            "match": "plus|플러스",
+            "name": "ChatGPT Plus",
+            "krw": 29000
+          },
+          {
+            "match": "\\bgo\\b",
+            "name": "ChatGPT Go",
+            "krw": 13000
+          }
+        ]
+      },
+      "유튜브 프리미엄": {
+        "src": "안드로이드·웹 결제 가격, 2026년",
+        "plans": [
+          {
+            "match": "lite|라이트",
+            "name": "유튜브 프리미엄 라이트",
+            "krw": 8500
+          },
+          {
+            "match": "",
+            "name": "유튜브 프리미엄",
+            "krw": 14900,
+            "note": "아이폰 앱에서 결제했다면 더 비쌀 수 있어요."
+          }
+        ]
+      },
+      "넷플릭스": {
+        "src": "넷플릭스 한국 요금, 2026년",
+        "plans": [
+          {
+            "match": "광고형|with\\s*ads",
+            "name": "넷플릭스 광고형 스탠다드",
+            "krw": 7000
+          },
+          {
+            "match": "프리미엄|premium",
+            "name": "넷플릭스 프리미엄",
+            "krw": 17000
+          },
+          {
+            "match": "",
+            "name": "넷플릭스 스탠다드",
+            "krw": 13500
+          }
+        ]
+      },
+      "디즈니플러스": {
+        "src": "2026년 11월 10일 이후 신규 가입 가격",
+        "plans": [
+          {
+            "match": "광고형|with\\s*ads",
+            "name": "디즈니플러스 광고형 스탠다드",
+            "krw": 7000
+          },
+          {
+            "match": "프리미엄|premium",
+            "name": "디즈니플러스 프리미엄",
+            "krw": 16500,
+            "note": "11월 10일 전에 가입했다면 13,900원일 수 있어요."
+          },
+          {
+            "match": "",
+            "name": "디즈니플러스 스탠다드",
+            "krw": 11500,
+            "note": "11월 10일 전에 가입했다면 9,900원일 수 있어요."
+          }
+        ]
+      }
+    }
   };
+  function setPriceDB(db) { if (db && db.services) PRICE_DB = db; }
   function planPrice(service, raw, rate) {
-    var rows = PLAN_TABLE[service];
-    if (!rows) return null;
+    var svc = PRICE_DB.services && PRICE_DB.services[service];
+    if (!svc) return null;
+    var r = PRICE_DB.usdRate || rate || 1400;
     var yearly = /연간|annual|yearly|매년/i.test(raw) && !/월간|monthly/i.test(raw);
-    for (var i = 0; i < rows.length; i++) {
-      if (!rows[i].re.test(raw)) continue;
-      var usd = yearly && rows[i].usdYearly ? rows[i].usdYearly : rows[i].usd;
-      var krw = Math.round(usd * 1.1 * rate / 100) * 100;
-      return { name: rows[i].name, price: krw, yearly: yearly,
-        note: '화면에 금액이 없어서 공식 가격 $' + usd + '(월' + (yearly ? ', 연간 결제 기준' : '') + ')에 부가세 10%, 1달러 ' + rate.toLocaleString('ko-KR') + '원으로 계산했어요. 실제 청구액과 조금 다를 수 있어요.' };
+    for (var i = 0; i < svc.plans.length; i++) {
+      var pl = svc.plans[i];
+      if (pl.match && !new RegExp(pl.match, 'i').test(raw)) continue;
+      var price, how;
+      if (pl.krw) { price = pl.krw; how = pl.krw.toLocaleString('ko-KR') + '원'; }
+      else {
+        var usd = yearly && pl.usdYearly ? pl.usdYearly : pl.usd;
+        price = Math.round(usd * (1 + (pl.vat || 0)) * r / 100) * 100;
+        how = '$' + usd + (pl.vat ? '에 부가세 ' + Math.round(pl.vat * 100) + '%' : '') + ', 1달러 ' + r.toLocaleString('ko-KR') + '원';
+      }
+      return { name: pl.name, price: price, yearly: yearly,
+        note: '화면에 금액이 없어서 ' + pl.name + ' 가격(' + how + ', ' + svc.src + ')으로 넣었어요.' + (pl.note ? ' ' + pl.note : '') + ' 실제 청구액과 다를 수 있어요.' };
     }
     return null;
   }
 
   return {
-    parse: parse, parseServiceScreen: parseServiceScreen, findPrice: findPrice, findDate: findDate, canonical: canonical,
+    parse: parse, parseServiceScreen: parseServiceScreen, setPriceDB: setPriceDB, findPrice: findPrice, findDate: findDate, canonical: canonical,
     isNameLine: isNameLine, cleanName: cleanName
   };
 });
