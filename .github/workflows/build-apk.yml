@@ -18,12 +18,29 @@ jobs:
           java-version: 17
       - run: npm install
       - run: npx cap add android
-      - name: Add Korean OCR plugin
+      - name: Add native plugins
         run: |
           mkdir -p android/app/src/main/java/com/mysubs/app
           cp native/*.java android/app/src/main/java/com/mysubs/app/
           sed -i '/^dependencies {/a\    implementation "com.google.mlkit:text-recognition-korean:16.0.1"' android/app/build.gradle
           grep -n "mlkit" android/app/build.gradle
+      - name: Usage access permission
+        run: |
+          python3 - <<'PY'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p).read()
+          add = ('    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />\n'
+                 '    <queries>\n'
+                 '        <intent>\n'
+                 '            <action android:name="android.intent.action.MAIN" />\n'
+                 '            <category android:name="android.intent.category.LAUNCHER" />\n'
+                 '        </intent>\n'
+                 '    </queries>\n')
+          if 'PACKAGE_USAGE_STATS' not in s:
+              s = s.replace('</manifest>', add + '</manifest>')
+          open(p, 'w').write(s)
+          PY
+          cat android/app/src/main/AndroidManifest.xml
       - run: npx cap sync android
       - name: Build debug APK
         working-directory: android
