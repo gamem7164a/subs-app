@@ -22,6 +22,11 @@
     --blue-50:#E6F1FB; --blue-600:#185FA5;
     --amber-50:#FAEEDA; --amber-600:#854F0B; --amber-800:#633806;
     --red-50:#FCEBEB; --red-600:#A32D2D;
+    --teal-50:#E1F5EE; --teal-600:#0F6E56;
+    --pink-50:#FBEAF0; --pink-600:#993556;
+    --gray-50:#EFEEEA; --gray-600:#5F5E5A;
+    --yellow-50:#FBF5DC; --yellow-600:#6E5800;
+    --sky-50:#E3F4FA; --sky-600:#0B607D;
     --bg:#F6F5F1; --card:#FFFFFF; --border:rgba(0,0,0,0.1); --border-strong:rgba(0,0,0,0.18);
     --text-primary:#1C1C1A; --text-secondary:#5F5E5A; --text-muted:#888780;
   }
@@ -88,6 +93,7 @@
   .u-switch { display:flex; gap:6px; margin-bottom:10px; }
   .u-switch button { flex:1; border:1px solid var(--border-strong); background:transparent; color:var(--text-secondary); border-radius:10px; padding:8px; font-size:13px; font-family:inherit; cursor:pointer; }
   .u-switch button.on { background:var(--purple-600); color:#fff; border-color:var(--purple-600); }
+  .cat-names { font-size:12px; color:var(--text-muted); margin:4px 0 0; }
   .section-title { font-size:13px; color:var(--text-muted); margin: 1.1rem 0 0.5rem; }
 
   .sub-item {
@@ -312,9 +318,16 @@
       <div class="field">
         <label>카테고리</label>
         <select id="fCategory">
-          <option value="ott">OTT</option>
+          <option value="ott">영상(OTT)</option>
           <option value="music">음악</option>
-          <option value="productivity">생산성</option>
+          <option value="ai">AI</option>
+          <option value="productivity">업무·디자인</option>
+          <option value="cloud">클라우드</option>
+          <option value="game">게임</option>
+          <option value="social">소셜·커뮤니티</option>
+          <option value="edu">교육·도서</option>
+          <option value="shopping">쇼핑·멤버십</option>
+          <option value="vpn">VPN·보안</option>
           <option value="etc">기타</option>
         </select>
       </div>
@@ -376,10 +389,17 @@
 (function () {
   var STORAGE_KEY = 'subs_app_v1';
   var CATS = {
-    ott: { label: 'OTT', color: '#D85A30', bg: 'var(--coral-50)', text: 'var(--coral-600)' },
+    ott: { label: '영상(OTT)', color: '#D85A30', bg: 'var(--coral-50)', text: 'var(--coral-600)' },
     music: { label: '음악', color: '#639922', bg: 'var(--green-50)', text: 'var(--green-600)' },
-    productivity: { label: '생산성', color: '#378ADD', bg: 'var(--blue-50)', text: 'var(--blue-600)' },
-    etc: { label: '기타', color: '#7F77DD', bg: 'var(--purple-50)', text: 'var(--purple-600)' }
+    ai: { label: 'AI', color: '#7F77DD', bg: 'var(--purple-50)', text: 'var(--purple-600)' },
+    productivity: { label: '업무·디자인', color: '#378ADD', bg: 'var(--blue-50)', text: 'var(--blue-600)' },
+    cloud: { label: '클라우드', color: '#1D9E75', bg: 'var(--teal-50)', text: 'var(--teal-600)' },
+    game: { label: '게임', color: '#E24B4A', bg: 'var(--red-50)', text: 'var(--red-600)' },
+    social: { label: '소셜·커뮤니티', color: '#D4537E', bg: 'var(--pink-50)', text: 'var(--pink-600)' },
+    edu: { label: '교육·도서', color: '#BA7517', bg: 'var(--amber-50)', text: 'var(--amber-600)' },
+    shopping: { label: '쇼핑·멤버십', color: '#C9A400', bg: 'var(--yellow-50)', text: 'var(--yellow-600)' },
+    vpn: { label: 'VPN·보안', color: '#1B8DB5', bg: 'var(--sky-50)', text: 'var(--sky-600)' },
+    etc: { label: '기타', color: '#888780', bg: 'var(--gray-50)', text: 'var(--gray-600)' }
   };
   var TITLES = { home: '내 구독', add: '구독 추가', analytics: '분석', settings: '설정' };
   var PRESETS = [
@@ -391,7 +411,7 @@
     { name: '멜론', price: 10900, category: 'music', initial: 'M' },
     { name: '애플뮤직', price: 8900, category: 'music', initial: 'A' },
     { name: '노션', price: 8000, category: 'productivity', initial: 'N' },
-    { name: '쿠팡 와우', price: 7890, category: 'etc', initial: 'C' }
+    { name: '쿠팡 와우', price: 7890, category: 'shopping', initial: 'C' }
   ];
 
   function loadSubs() {
@@ -407,6 +427,17 @@
   }
 
   var subs = loadSubs();
+  // 카테고리를 세분화했으므로 예전 분류(생산성, 기타, 없는 분류)는 이름으로 다시 나눈다.
+  (function () {
+    var done = false;
+    try { done = localStorage.getItem('subs_cat_v2') === '1'; } catch (e) {}
+    if (done) return;
+    subs.forEach(function (s) {
+      if (!CATS[s.category] || s.category === 'etc' || s.category === 'productivity') s.category = guessCategory(s.name);
+    });
+    saveSubs(subs);
+    try { localStorage.setItem('subs_cat_v2', '1'); } catch (e) {}
+  })();
 
   function fmtWon(n) { return Math.round(n).toLocaleString('ko-KR') + '원'; }
   function daysUntil(dateStr) {
@@ -544,12 +575,14 @@
       el.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">등록된 구독이 없어 분석할 데이터가 없습니다.</p>';
       return;
     }
-    Object.keys(CATS).forEach(function (k) {
-      if (catTotals[k] <= 0) return;
+    // 금액이 큰 분류부터, 분류마다 어떤 서비스가 들어 있는지 함께 보여준다.
+    Object.keys(CATS).filter(function (k) { return catTotals[k] > 0; }).sort(function (a, b) { return catTotals[b] - catTotals[a]; }).forEach(function (k) {
       var pct = Math.round((catTotals[k] / total) * 100);
+      var names = subs.filter(function (x) { return (CATS[x.category] ? x.category : 'etc') === k; }).map(function (x) { return escapeHtml(x.name); }).join(', ');
       var row = document.createElement('div'); row.className = 'cat-row';
       row.innerHTML = '<div class="top"><span>' + CATS[k].label + '</span><span>' + fmtWon(catTotals[k]) + ' · ' + pct + '%</span></div>' +
-        '<div class="track"><div class="fill" style="width:' + pct + '%; background:' + CATS[k].color + ';"></div></div>';
+        '<div class="track"><div class="fill" style="width:' + pct + '%; background:' + CATS[k].color + ';"></div></div>' +
+        '<p class="cat-names">' + names + '</p>';
       el.appendChild(row);
     });
   }
@@ -594,7 +627,12 @@
     'Google One': 'skip', 'iCloud+': 'skip'
   };
   function agoTxt(t) { var d = Math.round((Date.now() - t) / 86400000); return d <= 0 ? '오늘' : d + '일 전'; }
-  function svcType(s) { var c = (window.SubParser && SubParser.canonical(s.name)) || s.name; return SVC_TYPE[c] || 'time'; }
+  function svcType(s) {
+    var c = (window.SubParser && SubParser.canonical(s.name)) || s.name;
+    if (SVC_TYPE[c]) return SVC_TYPE[c];
+    var byCat = { music: 'bg', vpn: 'bg', ai: 'tool', productivity: 'tool', cloud: 'skip' };
+    return byCat[s.category] || 'time';
+  }
   var USAGE_MIN_DAYS = 7;
   var usageMode = 'since';   // 'since' = 등록한 때부터, 'last30' = 지난 30일 미리 보기
   var usageBusy = false;
@@ -838,10 +876,20 @@
   });
 
   function guessCategory(name) {
-    var n = name.toLowerCase();
-    if (/넷플릭스|유튜브|디즈니|왓챠|웨이브|티빙|netflix|youtube|disney|watcha|wavve|tving/.test(n)) return 'ott';
-    if (/멜론|스포티파이|지니|벅스|플로|애플뮤직|melon|spotify|genie|bugs|flo|apple ?music/.test(n)) return 'music';
-    if (/노션|구글원|드라이브|클라우드|notion|google one|drive|icloud|office|adobe/.test(n)) return 'productivity';
+    var n = String(name || '').toLowerCase().replace(/\s+/g, '');
+    var rules = [
+      ['music', /멜론|스포티파이|지니|벅스|플로|애플뮤직|유튜브뮤직|바이브|사운드클라우드|melon|spotify|genie|bugs|flo|applemusic|youtubemusic|vibe|soundcloud|tidal/],
+      ['ott', /넷플릭스|유튜브|디즈니|왓챠|웨이브|티빙|쿠팡플레이|라프텔|애플tv|프라임비디오|netflix|youtube|disney|watcha|wavve|tving|coupangplay|laftel|appletv|primevideo|crunchyroll/],
+      ['ai', /chatgpt|gpt|openai|claude|클로드|gemini|제미나이|perplexity|퍼플렉시티|copilot|코파일럿|midjourney|미드저니|grok|뤼튼|wrtn|cursor|deepl|딥엘/],
+      ['cloud', /구글원|googleone|icloud|아이클라우드|드라이브|drive|dropbox|드롭박스|onedrive|네이버마이박스|mybox/],
+      ['vpn', /vpn|surfshark|서프샤크|nordvpn|expressvpn|protonvpn|1password|bitwarden|lastpass|노턴|norton|알약/],
+      ['game', /roblox|로블록스|게임패스|gamepass|xbox|playstation|플레이스테이션|psplus|nintendo|닌텐도|넥슨|nexon|넷마블|supercell|브롤|클래시|minecraft|마인크래프트|steam|스팀|ea play|eaplay|genshin|원신|리그오브레전드/],
+      ['social', /instagram|인스타|discord|디스코드|nitro|twitch|트위치|tinder|틴더|bumble|x premium|twitter|트위터|카카오톡|이모티콘|telegram|텔레그램|snapchat|threads|linkedin|링크드인|치지직|아프리카tv|soop/],
+      ['edu', /duolingo|듀오링고|스픽|speak|말해보카|산타|santa|클래스101|class101|인프런|udemy|유데미|coursera|밀리의서재|리디|ridi|윌라|welaaa|yes24|교보|웹툰|webtoon|카카오페이지|네이버시리즈|kindle|오디오북|audible/],
+      ['shopping', /쿠팡|와우|coupang|네이버플러스|naverplus|배민|배달의민족|요기요|yogiyo|컬리|kurly|쓱|ssg|스마일클럽|11번가|우주패스|t우주|올리브영|무신사|amazon|아마존/],
+      ['productivity', /노션|notion|office|오피스|microsoft365|마이크로소프트|adobe|어도비|photoshop|포토샵|canva|캔바|figma|피그마|evernote|에버노트|slack|슬랙|zoom|todoist|github|깃허브|한컴|hancom|미리캔버스|리멤버/]
+    ];
+    for (var i = 0; i < rules.length; i++) if (rules[i][1].test(n)) return rules[i][0];
     return 'etc';
   }
 
