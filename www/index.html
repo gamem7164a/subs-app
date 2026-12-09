@@ -150,6 +150,16 @@
   }
   .shot-btn:disabled { opacity:0.5; cursor:not-allowed; }
   .shot-status { font-size:12.5px; margin-top:8px; display:none; }
+  .qa-cats { display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; margin-bottom:8px; scrollbar-width:none; }
+  .qa-cats::-webkit-scrollbar { display:none; }
+  .qa-chip { flex:none; border:1px solid var(--border-strong); background:var(--card); color:var(--text-secondary); border-radius:999px; padding:6px 12px; font-size:13px; font-family:inherit; cursor:pointer; white-space:nowrap; }
+  .qa-chip.on { background:var(--purple-600); border-color:var(--purple-600); color:#fff; }
+  .qa-tiers { display:flex; flex-direction:column; gap:6px; margin:-4px 0 1rem; }
+  .qa-tiers .qa-head { font-size:12px; color:var(--text-muted); margin:0 0 2px; }
+  .qa-tier { display:flex; justify-content:space-between; align-items:center; gap:8px; border:1px solid var(--border); background:var(--card); color:var(--text-primary); border-radius:10px; padding:10px 12px; font-size:14px; font-family:inherit; cursor:pointer; text-align:left; }
+  .qa-tier .qa-price { font-weight:600; white-space:nowrap; }
+  .qa-tier.on { border-color:var(--purple-600); background:var(--purple-50); color:var(--purple-800); }
+  .qa-src { font-size:11px; color:var(--text-muted); margin:2px 0 0; }
   .preset-grid { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:1rem; }
   .preset-btn {
     display:flex; flex-direction:column; align-items:center; gap:6px; padding:0.7rem 0.4rem;
@@ -312,8 +322,10 @@
       <p class="import-result" id="importResult"></p>
     </div>
 
-    <div class="section-title" style="margin-top:0;">인기 서비스로 빠르게 추가</div>
+    <div class="section-title" style="margin-top:0;">카테고리별로 빠르게 추가</div>
+    <div class="qa-cats" id="qaCats"></div>
     <div class="preset-grid" id="presetGrid"></div>
+    <div class="qa-tiers" id="qaTiers" hidden></div>
     <div class="section-title" style="margin-top:0;">직접 입력</div>
     <div class="field">
       <label>서비스 이름</label>
@@ -449,6 +461,7 @@
         if (!db || !db.services || !window.SubParser) return;
         SubParser.setPriceDB(db);
         try { localStorage.setItem('subs_prices_v1', JSON.stringify(db)); } catch (e) {}
+        if (window.renderQuickAdd) window.renderQuickAdd();
       }).catch(function () { clearTimeout(t); });
   })();
   var subs = loadSubs();
@@ -1482,28 +1495,67 @@
     runOcr(files);
   });
 
-  // 인기 서비스 프리셋
-  var selectedPreset = null;
+  // 카테고리별 빠른 추가: 카테고리 → 서비스 → 등급(가격) 순서로 고른다. 가격은 온라인 가격표(prices.json)를 쓴다.
   var presetGrid = document.getElementById('presetGrid');
-  PRESETS.forEach(function (p, idx) {
-    var cat = CATS[p.category] || CATS.etc;
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'preset-btn';
-    btn.dataset.idx = idx;
-    btn.innerHTML =
-      '<div class="p-badge" style="background:' + cat.bg + '; color:' + cat.text + ';">' + escapeHtml(p.initial) + '</div>' +
-      '<div class="p-name">' + escapeHtml(p.name) + '</div>';
-    btn.addEventListener('click', function () {
-      document.getElementById('fName').value = p.name;
-      document.getElementById('fPrice').value = p.price;
-      document.getElementById('fCategory').value = p.category;
-      Array.prototype.forEach.call(presetGrid.querySelectorAll('.preset-btn'), function (b) { b.classList.remove('selected'); });
-      btn.classList.add('selected');
-      document.getElementById('fDate').focus();
+  var qaCatsEl = document.getElementById('qaCats'), qaTiersEl = document.getElementById('qaTiers');
+  var qaCat = 'ott', qaSvc = null;
+  function qaDB() { return (window.SubParser && SubParser.getPriceDB && SubParser.getPriceDB()) || { services: {} }; }
+  function qaPrice(pl, rate) {
+    if (pl.krw) return pl.krw;
+    if (pl.usd) return Math.round(pl.usd * (1 + (pl.vat || 0)) * rate / 100) * 100;
+    return 0;
+  }
+  function renderQuickAdd() {
+    var db = qaDB(), svcs = db.services || {};
+    var cats = Object.keys(CATS).filter(function (k) { return Object.keys(svcs).some(function (n) { return svcs[n].cat === k; }); });
+    if (cats.indexOf(qaCat) === -1) qaCat = cats[0] || 'etc';
+    qaCatsEl.innerHTML = '';
+    cats.forEach(function (k) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'qa-chip' + (k === qaCat ? ' on' : '');
+      b.textContent = CATS[k].label;
+      b.addEventListener('click', function () { qaCat = k; qaSvc = null; renderQuickAdd(); });
+      qaCatsEl.appendChild(b);
     });
-    presetGrid.appendChild(btn);
-  });
+    presetGrid.innerHTML = '';
+    var cat = CATS[qaCat] || CATS.etc;
+    Object.keys(svcs).filter(function (n) { return svcs[n].cat === qaCat; }).forEach(function (n) {
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'preset-btn' + (n === qaSvc ? ' selected' : '');
+      btn.innerHTML = '<div class="p-badge" style="background:' + cat.bg + '; color:' + cat.text + ';">' + escapeHtml(n.replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 1).toUpperCase()) + '</div>' +
+        '<div class="p-name">' + escapeHtml(n) + '</div>';
+      btn.addEventListener('click', function () { qaSvc = n; renderQuickAdd(); });
+      presetGrid.appendChild(btn);
+    });
+    qaTiersEl.innerHTML = '';
+    qaTiersEl.hidden = !qaSvc || !svcs[qaSvc];
+    if (qaTiersEl.hidden) return;
+    var svc = svcs[qaSvc], rate = db.usdRate || 1400;
+    var head = document.createElement('p'); head.className = 'qa-head';
+    head.textContent = qaSvc + ' 요금제를 고르세요';
+    qaTiersEl.appendChild(head);
+    svc.plans.forEach(function (pl) {
+      var price = qaPrice(pl, rate);
+      var name = SubParser.planName(qaSvc, pl);
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'qa-tier';
+      b.innerHTML = '<span>' + escapeHtml(pl.tier || '기본') + '</span><span class="qa-price">월 ' + fmtWon(price) + (pl.krw ? '' : ' (환산)') + '</span>';
+      b.addEventListener('click', function () {
+        document.getElementById('fName').value = name;
+        document.getElementById('fPrice').value = price;
+        document.getElementById('fCategory').value = CATS[svc.cat] ? svc.cat : 'etc';
+        Array.prototype.forEach.call(qaTiersEl.querySelectorAll('.qa-tier'), function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+        document.getElementById('fDate').focus();
+      });
+      qaTiersEl.appendChild(b);
+    });
+    var src = document.createElement('p'); src.className = 'qa-src';
+    src.textContent = '가격 출처: ' + svc.src + (svc.plans.some(function (pl) { return !pl.krw; }) ? ' · 달러 요금은 부가세 포함, 1달러 ' + rate.toLocaleString('ko-KR') + '원으로 환산' : '');
+    qaTiersEl.appendChild(src);
+  }
+  window.renderQuickAdd = renderQuickAdd;
+  renderQuickAdd();
 
   // 추가 폼
   document.getElementById('submitBtn').addEventListener('click', function () {

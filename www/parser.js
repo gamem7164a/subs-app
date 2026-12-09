@@ -21,7 +21,7 @@
     ['플로', ['플로', 'flomusic']],
     ['애플뮤직', ['애플뮤직', 'applemusic']],
     ['노션', ['노션', 'notion']],
-    ['ChatGPT', ['chatgpt']],
+    ['ChatGPT', ['chatgpt', 'openai', 'openal', 'gpt-4', 'gpt-40', 'gpt-5']],
     ['Claude', ['claudepro', 'claudemax', 'claude']],
     ['Google One', ['googleone', '구글원']],
     ['iCloud+', ['icloud']],
@@ -301,6 +301,10 @@
       }
     }
 
+    // 요금제 선택 화면이면 현재 플랜 가격을 쓴다(화면에 여러 플랜 가격이 같이 있어서).
+    var cp = currentPlan(best, raw, (PRICE_DB.usdRate || rate));
+    if (cp) return [{ name: cp.name, price: cp.price, date: date, trial: false, yearly: cp.yearly, usd: true, fromService: true, planNote: cp.note }];
+
     // 금액: 원화 먼저, 없으면 달러를 환율로 바꾼다
     var price = null, usd = false;
     for (i = 0; i < lines.length && price === null; i++) {
@@ -326,151 +330,423 @@
 
 
   // 금액이 안 보이는 결제 화면용 가격표. 앱이 켜질 때 GitHub의 prices.json을 받아 바꾼다(setPriceDB).
-  // 아래는 받지 못했을 때 쓰는 기본값이다.
+  // 아래는 받지 못했을 때 쓰는 기본값이다. 빠른 추가 화면도 같은 표를 쓴다.
   var PRICE_DB = {
     "updated": "2026-12-09",
     "usdRate": 1400,
     "services": {
-      "Claude": {
-        "src": "claude.com/pricing, 2026년 12월",
+      "넷플릭스": {
+        "cat": "ott",
+        "src": "넷플릭스 한국 요금, 2026년",
         "plans": [
           {
-            "match": "ultra|max\\s*20|20\\s*x",
-            "name": "Claude Max 20x",
-            "usd": 200,
-            "vat": 0.1
+            "tier": "광고형 스탠다드",
+            "krw": 7000,
+            "match": "광고형|with\\s*ads"
           },
           {
-            "match": "max",
-            "name": "Claude Max 5x",
-            "usd": 100,
-            "vat": 0.1
+            "tier": "스탠다드",
+            "krw": 13500,
+            "match": ""
           },
           {
-            "match": "pro",
-            "name": "Claude Pro",
-            "usd": 20,
-            "usdYearly": 17,
-            "vat": 0.1
-          }
-        ]
-      },
-      "ChatGPT": {
-        "src": "한국 원화 가격, 2026년 10월",
-        "plans": [
-          {
-            "match": "pro\\s*500",
-            "name": "ChatGPT Pro 500",
-            "usd": 500,
-            "vat": 0.1
-          },
-          {
-            "match": "pro\\s*100",
-            "name": "ChatGPT Pro 100",
-            "krw": 159000
-          },
-          {
-            "match": "pro",
-            "name": "ChatGPT Pro",
-            "krw": 299000,
-            "note": "Pro는 단계가 여러 개라 Pro 200 기준으로 넣었어요."
-          },
-          {
-            "match": "plus|플러스",
-            "name": "ChatGPT Plus",
-            "krw": 29000
-          },
-          {
-            "match": "\\bgo\\b",
-            "name": "ChatGPT Go",
-            "krw": 13000
+            "tier": "프리미엄",
+            "krw": 17000,
+            "match": "프리미엄|premium"
           }
         ]
       },
       "유튜브 프리미엄": {
+        "cat": "ott",
         "src": "안드로이드·웹 결제 가격, 2026년",
         "plans": [
           {
-            "match": "lite|라이트",
-            "name": "유튜브 프리미엄 라이트",
-            "krw": 8500
+            "tier": "라이트",
+            "krw": 8500,
+            "match": "lite|라이트"
           },
           {
-            "match": "",
-            "name": "유튜브 프리미엄",
+            "tier": "",
             "krw": 14900,
+            "match": "",
             "note": "아이폰 앱에서 결제했다면 더 비쌀 수 있어요."
           }
         ]
       },
-      "넷플릭스": {
-        "src": "넷플릭스 한국 요금, 2026년",
-        "plans": [
-          {
-            "match": "광고형|with\\s*ads",
-            "name": "넷플릭스 광고형 스탠다드",
-            "krw": 7000
-          },
-          {
-            "match": "프리미엄|premium",
-            "name": "넷플릭스 프리미엄",
-            "krw": 17000
-          },
-          {
-            "match": "",
-            "name": "넷플릭스 스탠다드",
-            "krw": 13500
-          }
-        ]
-      },
       "디즈니플러스": {
+        "cat": "ott",
         "src": "2026년 11월 10일 이후 신규 가입 가격",
         "plans": [
           {
-            "match": "광고형|with\\s*ads",
-            "name": "디즈니플러스 광고형 스탠다드",
-            "krw": 7000
+            "tier": "광고형 스탠다드",
+            "krw": 7000,
+            "match": "광고형|with\\s*ads"
           },
           {
-            "match": "프리미엄|premium",
-            "name": "디즈니플러스 프리미엄",
-            "krw": 16500,
-            "note": "11월 10일 전에 가입했다면 13,900원일 수 있어요."
-          },
-          {
-            "match": "",
-            "name": "디즈니플러스 스탠다드",
+            "tier": "스탠다드",
             "krw": 11500,
+            "match": "",
             "note": "11월 10일 전에 가입했다면 9,900원일 수 있어요."
+          },
+          {
+            "tier": "프리미엄",
+            "krw": 16500,
+            "match": "프리미엄|premium",
+            "note": "11월 10일 전에 가입했다면 13,900원일 수 있어요."
+          }
+        ]
+      },
+      "티빙": {
+        "cat": "ott",
+        "src": "티빙 공식 이용권 페이지, 2026년 10월",
+        "plans": [
+          {
+            "tier": "광고형 스탠다드",
+            "krw": 5500,
+            "match": "광고형"
+          },
+          {
+            "tier": "베이직",
+            "krw": 9500,
+            "match": "베이직|basic"
+          },
+          {
+            "tier": "스탠다드",
+            "krw": 13500,
+            "match": ""
+          },
+          {
+            "tier": "프리미엄",
+            "krw": 17000,
+            "match": "프리미엄|premium"
+          }
+        ]
+      },
+      "웨이브": {
+        "cat": "ott",
+        "src": "웨이브 요금, 2026년",
+        "plans": [
+          {
+            "tier": "광고형 스탠다드",
+            "krw": 5500,
+            "match": "광고형"
+          },
+          {
+            "tier": "베이직",
+            "krw": 7900,
+            "match": "베이직|basic"
+          },
+          {
+            "tier": "스탠다드",
+            "krw": 10900,
+            "match": ""
+          },
+          {
+            "tier": "프리미엄",
+            "krw": 13900,
+            "match": "프리미엄|premium"
+          }
+        ]
+      },
+      "왓챠": {
+        "cat": "ott",
+        "src": "웹 결제 가격, 2026년",
+        "plans": [
+          {
+            "tier": "베이직",
+            "krw": 7900,
+            "match": ""
+          },
+          {
+            "tier": "프리미엄",
+            "krw": 12900,
+            "match": "프리미엄|premium"
+          }
+        ]
+      },
+      "스포티파이": {
+        "cat": "music",
+        "src": "스포티파이 한국 요금(부가세 포함), 2026년",
+        "plans": [
+          {
+            "tier": "학생",
+            "krw": 6600,
+            "match": "학생|student"
+          },
+          {
+            "tier": "베이직",
+            "krw": 8690,
+            "match": "베이직|basic"
+          },
+          {
+            "tier": "개인",
+            "krw": 11990,
+            "match": ""
+          },
+          {
+            "tier": "듀오",
+            "krw": 17985,
+            "match": "듀오|duo"
+          }
+        ]
+      },
+      "멜론": {
+        "cat": "music",
+        "src": "2026년 8월 보도 기준",
+        "plans": [
+          {
+            "tier": "모바일 스트리밍 클럽",
+            "krw": 7590,
+            "match": ""
+          }
+        ]
+      },
+      "ChatGPT": {
+        "cat": "ai",
+        "src": "한국 원화 가격, 2026년 10월",
+      "srcUsd": "OpenAI 공식 달러 가격",
+        "plans": [
+          {
+            "tier": "Go",
+            "key": "Go",
+            "krw": 13000,
+            "usd": 8,
+            "vat": 0.1,
+            "match": "\\bgo\\b"
+          },
+          {
+            "tier": "Plus",
+            "key": "Plus",
+            "krw": 29000,
+            "usd": 20,
+            "vat": 0.1,
+            "match": "plus|플러스"
+          },
+          {
+            "tier": "Pro 100",
+            "krw": 159000,
+            "usd": 100,
+            "vat": 0.1,
+            "match": "pro\\s*100"
+          },
+          {
+            "tier": "Pro",
+            "key": "Pro",
+            "krw": 299000,
+            "usd": 200,
+            "vat": 0.1,
+            "match": "pro",
+            "note": "Pro는 단계가 여러 개라 Pro 200 기준으로 넣었어요."
+          }
+        ]
+      },
+      "Claude": {
+        "cat": "ai",
+        "src": "claude.com/pricing, 2026년 12월",
+        "plans": [
+          {
+            "tier": "Pro",
+            "key": "Pro",
+            "usd": 20,
+            "usdYearly": 17,
+            "vat": 0.1,
+            "match": "pro"
+          },
+          {
+            "tier": "Max 5x",
+            "key": "Max",
+            "usd": 100,
+            "vat": 0.1,
+            "match": "max"
+          },
+          {
+            "tier": "Max 20x",
+            "usd": 200,
+            "vat": 0.1,
+            "match": "ultra|max\\s*20|20\\s*x"
+          }
+        ]
+      },
+      "Google One": {
+        "cat": "cloud",
+        "src": "Google One 한국 요금, 2026년 11월",
+        "plans": [
+          {
+            "tier": "Basic 100GB",
+            "krw": 2400,
+            "match": "100\\s*gb|basic"
+          },
+          {
+            "tier": "AI Plus 2TB",
+            "krw": 11900,
+            "match": "(?<!\\d)2\\s*tb|ai\\s*plus"
+          },
+          {
+            "tier": "AI Pro 5TB",
+            "krw": 29000,
+            "match": "5\\s*tb|ai\\s*pro"
+          }
+        ]
+      },
+      "iCloud+": {
+        "cat": "cloud",
+        "src": "Apple 한국 요금, 2026년",
+        "plans": [
+          {
+            "tier": "50GB",
+            "krw": 1100,
+            "match": "50\\s*gb"
+          },
+          {
+            "tier": "200GB",
+            "krw": 4400,
+            "match": "200\\s*gb"
+          },
+          {
+            "tier": "2TB",
+            "krw": 14000,
+            "match": "(?<!\\d)2\\s*tb"
+          },
+          {
+            "tier": "6TB",
+            "krw": 44000,
+            "match": "6\\s*tb"
+          },
+          {
+            "tier": "12TB",
+            "krw": 88000,
+            "match": "12\\s*tb"
+          }
+        ]
+      },
+      "Roblox": {
+        "cat": "game",
+        "src": "구글 플레이 결제 화면",
+        "plans": [
+          {
+            "tier": "Roblox Plus",
+            "krw": 7500,
+            "match": ""
+          }
+        ]
+      },
+      "Discord": {
+        "cat": "social",
+        "src": "구글 플레이 결제 화면",
+        "plans": [
+          {
+            "tier": "Nitro",
+            "krw": 9800,
+            "match": ""
+          }
+        ]
+      },
+      "밀리의서재": {
+        "cat": "edu",
+        "src": "밀리의서재 요금, 2026년",
+        "plans": [
+          {
+            "tier": "웹 결제",
+            "krw": 11900,
+            "match": ""
+          },
+          {
+            "tier": "앱스토어 결제",
+            "krw": 14900,
+            "match": "app\\s*store|앱스토어|아이폰"
+          }
+        ]
+      },
+      "쿠팡 와우": {
+        "cat": "shopping",
+        "src": "쿠팡 와우 월 회비, 2026년 11월",
+        "plans": [
+          {
+            "tier": "",
+            "krw": 7890,
+            "match": ""
+          }
+        ]
+      },
+      "네이버 플러스 멤버십": {
+        "cat": "shopping",
+        "src": "네이버플러스 멤버십 요금, 2026년",
+        "plans": [
+          {
+            "tier": "",
+            "krw": 4900,
+            "match": ""
+          }
+        ]
+      },
+      "Surfshark": {
+        "cat": "vpn",
+        "src": "구글 플레이 결제 화면",
+        "plans": [
+          {
+            "tier": "Starter 월간",
+            "krw": 12000,
+            "match": ""
           }
         ]
       }
     }
   };
   function setPriceDB(db) { if (db && db.services) PRICE_DB = db; }
+  function getPriceDB() { return PRICE_DB; }
+  function planName(service, pl) { return (service + ' ' + (pl.tier || '')).trim(); }
+  function planKrw(pl, preferUsd, yearly, rate) {
+    if (pl.krw && !(preferUsd && pl.usd)) return { price: pl.krw, how: pl.krw.toLocaleString('ko-KR') + '원', isUsd: false };
+    if (!pl.usd) return null;
+    var usd = yearly && pl.usdYearly ? pl.usdYearly : pl.usd;
+    var vat = pl.vat || 0;
+    return { price: Math.round(usd * (1 + vat) * rate / 100) * 100,
+      how: '$' + usd + (vat ? '에 부가세 ' + Math.round(vat * 100) + '%' : '') + ', 1달러 ' + rate.toLocaleString('ko-KR') + '원', isUsd: true };
+  }
+  function makeResult(service, svc, pl, raw, rate, why) {
+    var yearly = /연간|annual|yearly|매년/i.test(raw) && !/월간|monthly/i.test(raw);
+    var preferUsd = /USD|\$\s*\d/.test(raw);
+    var k = planKrw(pl, preferUsd, yearly, rate);
+    if (!k) return null;
+    var name = planName(service, pl);
+    return { name: name, price: k.price, yearly: yearly,
+      note: (why || '화면에 금액이 없어서') + ' ' + name + ' 가격(' + k.how + ', ' + (k.isUsd ? (svc.srcUsd || svc.src) : svc.src) + ')으로 넣었어요.' + (pl.note ? ' ' + pl.note : '') + ' 실제 청구액과 다를 수 있어요.' };
+  }
+  // 요금제 선택 화면('나의 현재 플랜')에서 지금 쓰는 플랜 찾기: '이용하기/업그레이드' 버튼이 붙은 플랜을 빼고 하나가 남으면 그것이다.
+  function currentPlan(service, raw, rate) {
+    var svc = PRICE_DB.services && PRICE_DB.services[service];
+    if (!svc || !/현재\s*플랜|current\s*plan|나의\s*플랜|사용\s*중인\s*플랜|your\s*plan/i.test(raw)) return null;
+    var left = svc.plans.filter(function (pl) {
+      if (!pl.key) return false;
+      var k = pl.key;
+      if (!new RegExp('(^|[^A-Za-z])' + k + '([^A-Za-z]|$)').test(raw)) return false;
+      var action = new RegExp(k + '\\s*(으로|로)?\\s*(이용하기|업그레이드|시작하기|구독하기|사용해\\s*보기|변경)|(get|upgrade\\s*to|try|switch\\s*to)\\s*' + k, 'i');
+      return !action.test(raw);
+    });
+    if (left.length !== 1) return null;
+    return makeResult(service, svc, left[0], raw, rate, '요금제 화면에서 현재 플랜을 찾아서');
+  }
   function planPrice(service, raw, rate) {
     var svc = PRICE_DB.services && PRICE_DB.services[service];
     if (!svc) return null;
     var r = PRICE_DB.usdRate || rate || 1400;
-    var yearly = /연간|annual|yearly|매년/i.test(raw) && !/월간|monthly/i.test(raw);
-    for (var i = 0; i < svc.plans.length; i++) {
-      var pl = svc.plans[i];
+    var cur = currentPlan(service, raw, r);
+    if (cur) return cur;
+    // 구체적인 조건(긴 match)부터, 같으면 상위 등급(뒤쪽)부터 본다. match가 빈 것은 기본 요금제.
+    var order = svc.plans.map(function (pl, i) { return { pl: pl, i: i }; }).sort(function (a, b) {
+      var la = a.pl.match ? a.pl.match.length : -1, lb = b.pl.match ? b.pl.match.length : -1;
+      return lb - la || b.i - a.i;
+    });
+    for (var i = 0; i < order.length; i++) {
+      var pl = order[i].pl;
       if (pl.match && !new RegExp(pl.match, 'i').test(raw)) continue;
-      var price, how;
-      if (pl.krw) { price = pl.krw; how = pl.krw.toLocaleString('ko-KR') + '원'; }
-      else {
-        var usd = yearly && pl.usdYearly ? pl.usdYearly : pl.usd;
-        price = Math.round(usd * (1 + (pl.vat || 0)) * r / 100) * 100;
-        how = '$' + usd + (pl.vat ? '에 부가세 ' + Math.round(pl.vat * 100) + '%' : '') + ', 1달러 ' + r.toLocaleString('ko-KR') + '원';
-      }
-      return { name: pl.name, price: price, yearly: yearly,
-        note: '화면에 금액이 없어서 ' + pl.name + ' 가격(' + how + ', ' + svc.src + ')으로 넣었어요.' + (pl.note ? ' ' + pl.note : '') + ' 실제 청구액과 다를 수 있어요.' };
+      return makeResult(service, svc, pl, raw, r);
     }
     return null;
   }
 
   return {
-    parse: parse, parseServiceScreen: parseServiceScreen, setPriceDB: setPriceDB, findPrice: findPrice, findDate: findDate, canonical: canonical,
+    parse: parse, parseServiceScreen: parseServiceScreen, setPriceDB: setPriceDB, getPriceDB: getPriceDB, planName: planName, findPrice: findPrice, findDate: findDate, canonical: canonical,
     isNameLine: isNameLine, cleanName: cleanName
   };
 });
