@@ -642,6 +642,21 @@
     var byCat = { music: 'bg', vpn: 'bg', ai: 'tool', productivity: 'tool', cloud: 'skip' };
     return byCat[s.category] || 'time';
   }
+  // 사람들의 1인당 월평균 앱 사용 시간(분). 와이즈앱·리테일이 발표한 한국 스마트폰 사용자 표본 조사 수치.
+  var BENCH = {
+    '넷플릭스': { min: 407, src: '와이즈앱·리테일, 2025년 10월' },
+    '티빙': { min: 285, src: '와이즈앱·리테일, 2025년 10월' },
+    '웨이브': { min: 256, src: '와이즈앱·리테일, 2025년 10월' },
+    '디즈니플러스': { min: 143, src: '와이즈앱·리테일, 2025년 10월' },
+    '유튜브 프리미엄': { min: 2685, src: '와이즈앱·리테일, 2025년 2월' },
+    'ChatGPT': { min: 134, src: '와이즈앱·리테일, 2026년 4~6월' },
+    'Claude': { min: 72, src: '와이즈앱·리테일, 2026년 4~6월' },
+    'Perplexity': { min: 53, src: '와이즈앱·리테일, 2026년 4~6월' }
+  };
+  function benchFor(s) { var c = (window.SubParser && SubParser.canonical(s.name)) || s.name; return BENCH[c] || null; }
+  var VERDICT_KEY = 'subs_usage_verdict_v1', LOWNOTE_KEY = 'subs_lownote_v1';
+  function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } }
+  function storeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   var USAGE_MIN_DAYS = 7;
   var usageMode = 'since';   // 'since' = 등록한 때부터, 'last30' = 지난 30일 미리 보기
   var usageBusy = false;
@@ -706,8 +721,30 @@
         r.tag = 'keep'; r.label = '유지';
         r.msg = why + (u.last ? '마지막 실행은 ' + agoTxt(u.last) + '이에요. ' : '') + '꾸준히 쓰고 있어요.';
       }
-      if (type === 'tool') r.msg += ' 컴퓨터에서 쓰는 시간은 포함되지 않아요.';
+      if (type === 'tool') {
+        var tb = benchFor(s);
+        if (tb) r.msg += ' 참고로 다른 사람들은 한 달에 평균 ' + fmtMin(tb.min) + ' 써요(' + tb.src + ').';
+        r.msg += ' 컴퓨터에서 쓰는 시간은 포함되지 않아요.';
+      }
       r.timeless = true;
+      return r;
+    }
+    var bm = benchFor(s);
+    if (bm) {
+      r.bench = bm; r.ratio = monthMin / bm.min;
+      var pct = Math.round(r.ratio * 100);
+      var cmp = '다른 사람들은 한 달에 평균 ' + fmtMin(bm.min) + ' 쓰는데, 나는 ' + fmtMin(monthMin) + '쯤 써요(평균의 ' + pct + '%). ';
+      if (r.ratio < 0.25) {
+        r.tag = 'cut'; r.label = '해지 추천';
+        r.msg = cmp + '평균보다 훨씬 적게 쓰고 있어요. 해지하면 1년에 ' + fmtWon(price * 12) + '을 아낄 수 있어요.';
+      } else if (r.ratio < 0.5) {
+        r.tag = 'check'; r.label = '요금제 검토';
+        r.msg = cmp + '평균의 절반도 안 써요. 더 싼 요금제나 광고형 요금제를 고려해 보세요.';
+      } else {
+        r.tag = 'keep'; r.label = '유지';
+        r.msg = cmp + '충분히 쓰고 있어요.';
+      }
+      r.msg += ' (평균 출처: ' + bm.src + ')';
       return r;
     }
     if (monthMin < 60) {
@@ -762,6 +799,7 @@
       });
       return Promise.all(jobs).then(function (rows) {
         rows = rows.filter(Boolean);
+        if (usageMode === 'since') afterUsage(rows);
         var order = { cut: 0, check: 1, wait: 2, keep: 3 };
         rows.sort(function (a, b) { return order[a.j.tag] - order[b.j.tag]; });
         var cuts = rows.filter(function (r) { return r.j.tag === 'cut'; });
@@ -811,6 +849,31 @@
   }
 
 
+
+  // 분석 결과를 저장하고(결제 알림 문구에 쓴다), 평균보다 훨씬 적게 쓰는 구독은 해지 추천 알림을 보낸다.
+  function afterUsage(rows) {
+    var v = {};
+    rows.forEach(function (r) { if (r.j.tag !== 'wait') v[r.s.id] = { tag: r.j.tag, ratio: r.j.ratio || null }; });
+    storeJSON(VERDICT_KEY, v);
+    scheduleReminders();
+    var LN = notifPlugin(); if (!LN) return;
+    var sent = loadJSON(LOWNOTE_KEY), now = Date.now(), list = [];
+    rows.forEach(function (r, i) {
+      if (r.j.tag !== 'cut' || !r.j.bench) return;
+      if (sent[r.s.id] && now - sent[r.s.id] < 14 * 86400000) return;
+      var at = new Date(); at.setHours(19, 0, 0, 0);
+      if (at.getTime() - now < 3600000) { at = new Date(now + 86400000); at.setHours(12, 0, 0, 0); }
+      list.push({ id: 910000 + (i % 1000), title: r.s.name + ', 해지를 추천해요',
+        body: '평균의 ' + Math.round(r.j.ratio * 100) + '%만 쓰고 있어요. 해지하면 1년에 ' + fmtWon((Number(r.s.price) || 0) * 12) + '을 아껴요.',
+        schedule: { at: at, allowWhileIdle: true } });
+      sent[r.s.id] = now;
+    });
+    if (!list.length) return;
+    ensureNotifPermission(LN).then(function (ok) {
+      if (!ok) return;
+      return LN.schedule({ notifications: list }).then(function () { storeJSON(LOWNOTE_KEY, sent); });
+    }).catch(function () {});
+  }
   // 앱을 켤 때 사용 시간 권한이 꺼져 있으면 안내 창을 띄운다. 허용되면 자동으로 닫힌다.
   // 안드로이드는 이 권한의 시스템 허용 창을 주지 않아서, 설정 화면으로 바로 보내는 방식이다.
   var permLaterThisRun = false, permWaiting = false;
@@ -872,12 +935,16 @@
         return old.length ? LN.cancel({ notifications: old.map(function (n) { return { id: n.id }; }) }) : null;
       }).then(function () {
         var list = [], now = Date.now(), id = 1;
+        var verdicts = loadJSON(VERDICT_KEY);
         subs.forEach(function (s) {
           var d = s.date;
           for (var m = 0; m < 6 && d; m++) {
             var due = new Date(d + 'T09:00:00');
             var before = new Date(due.getTime() - 86400000);
             var label = (s.name || '구독') + ' ' + fmtWon(Number(s.price) || 0);
+            var vd = verdicts[s.id];
+            if (vd && vd.tag === 'cut') label += vd.ratio != null ? ' · 평균의 ' + Math.round(vd.ratio * 100) + '%만 써서 해지를 추천해요' : ' · 거의 안 써서 해지를 추천해요';
+            else if (vd && vd.tag === 'check') label += ' · 사용량이 적어요. 요금제를 확인해 보세요';
             if (before.getTime() > now) list.push({ id: id++, title: '내일 결제돼요', body: label, schedule: { at: before, allowWhileIdle: true } });
             if (due.getTime() > now) list.push({ id: id++, title: '오늘 결제돼요', body: label, schedule: { at: due, allowWhileIdle: true } });
             d = addOneMonth(d);
