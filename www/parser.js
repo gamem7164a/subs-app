@@ -288,6 +288,8 @@
       });
       if (c > bestCount) { best = k[0]; bestCount = c; }
     });
+    // 'Pro 플랜'처럼 서비스 이름 없이 플랜만 보이는 Claude 설정 화면
+    if (!best && /(pro|max|ultra)\s*플랜/i.test(raw) && /갱신|renew/i.test(raw)) best = 'Claude';
     if (!best) return [];
 
     // 다음 결제일: '갱신/다음 결제/renews' 줄과 그 다음 줄을 합쳐서 본다
@@ -311,9 +313,38 @@
         if (um && +um[1] > 0) { price = Math.round(parseFloat(um[1]) * rate / 10) * 10; usd = true; }
       }
     }
+    // 화면에 금액이 없으면 플랜 이름으로 공식 가격표에서 찾는다.
+    var plan = null, name = best;
+    if (price === null) {
+      plan = planPrice(best, raw, rate);
+      if (plan) { price = plan.price; usd = true; name = plan.name; }
+    }
     if (price === null) return [];
 
-    return [{ name: best, price: price, date: date, trial: /무료\s*체험|free\s*trial/i.test(raw), yearly: false, usd: usd, fromService: true }];
+    return [{ name: name, price: price, date: date, trial: /무료\s*체험|free\s*trial/i.test(raw), yearly: !!(plan && plan.yearly), usd: usd, fromService: true, planNote: plan ? plan.note : null }];
+  }
+
+
+  // 공식 가격표(달러, 세금 별도). 한국은 부가세 10%가 붙는다. 출처: claude.com/pricing (2026년 12월 확인)
+  var PLAN_TABLE = {
+    'Claude': [
+      { re: /ultra|max\s*20|20\s*x/i, name: 'Claude Max 20x', usd: 200 },
+      { re: /max/i, name: 'Claude Max 5x', usd: 100 },
+      { re: /pro/i, name: 'Claude Pro', usd: 20, usdYearly: 17 }
+    ]
+  };
+  function planPrice(service, raw, rate) {
+    var rows = PLAN_TABLE[service];
+    if (!rows) return null;
+    var yearly = /연간|annual|yearly|매년/i.test(raw) && !/월간|monthly/i.test(raw);
+    for (var i = 0; i < rows.length; i++) {
+      if (!rows[i].re.test(raw)) continue;
+      var usd = yearly && rows[i].usdYearly ? rows[i].usdYearly : rows[i].usd;
+      var krw = Math.round(usd * 1.1 * rate / 100) * 100;
+      return { name: rows[i].name, price: krw, yearly: yearly,
+        note: '화면에 금액이 없어서 공식 가격 $' + usd + '(월' + (yearly ? ', 연간 결제 기준' : '') + ')에 부가세 10%, 1달러 ' + rate.toLocaleString('ko-KR') + '원으로 계산했어요. 실제 청구액과 조금 다를 수 있어요.' };
+    }
+    return null;
   }
 
   return {

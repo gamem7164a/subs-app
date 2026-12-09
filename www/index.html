@@ -1376,6 +1376,7 @@
           '<label class="rv-opts"><input type="checkbox" class="rv-trial"> 무료체험 중</label>' +
           (it.uncertain ? '<p class="rv-warn">이름을 확인해 주세요.</p>' : '') +
           (it.price ? '' : '<p class="rv-warn">금액을 못 읽었어요. 직접 입력해 주세요.</p>') +
+          (it.planNote ? '<p class="rv-warn">' + escapeHtml(it.planNote) + '</p>' : '') +
           (it.date ? '' : '<p class="rv-warn">결제일을 못 읽었어요. 비워 두면 오늘 날짜로 등록돼요.</p>') +
         '</div>';
       row.querySelector('.rv-name').value = it.name;
