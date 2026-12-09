@@ -68,6 +68,26 @@
   .alert p { margin:0; font-size:13px; color:var(--amber-800); }
   .alert p.sub { color:var(--text-secondary); margin-top:2px; }
 
+  .u-card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:10px; }
+  .u-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .u-name { font-weight:600; font-size:15px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .u-tag { font-size:12px; font-weight:600; padding:3px 9px; border-radius:999px; white-space:nowrap; }
+  .u-tag.cut { background:var(--red-50); color:var(--red-600); }
+  .u-tag.check { background:var(--amber-50); color:var(--amber-600); }
+  .u-tag.keep { background:var(--green-50); color:var(--green-600); }
+  .u-tag.wait { background:var(--blue-50); color:var(--blue-600); }
+  .u-stats { font-size:13px; color:var(--text-secondary); margin:6px 0 0; }
+  .u-msg { font-size:14px; margin:8px 0 0; line-height:1.5; }
+  .u-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .u-btn { border:none; border-radius:10px; padding:9px 12px; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
+  .u-btn.go { background:var(--purple-600); color:#fff; }
+  .u-btn.done { background:transparent; color:var(--text-secondary); border:1px solid var(--border-strong); }
+  .u-note { font-size:12px; color:var(--text-muted); margin:8px 0 0; line-height:1.5; }
+  .u-sum { background:var(--purple-50); color:var(--purple-800); border-radius:14px; padding:14px; margin-bottom:10px; font-size:14px; line-height:1.6; }
+  .u-perm { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; font-size:14px; line-height:1.6; }
+  .u-switch { display:flex; gap:6px; margin-bottom:10px; }
+  .u-switch button { flex:1; border:1px solid var(--border-strong); background:transparent; color:var(--text-secondary); border-radius:10px; padding:8px; font-size:13px; font-family:inherit; cursor:pointer; }
+  .u-switch button.on { background:var(--purple-600); color:#fff; border-color:var(--purple-600); }
   .section-title { font-size:13px; color:var(--text-muted); margin: 1.1rem 0 0.5rem; }
 
   .sub-item {
@@ -319,6 +339,8 @@
     </div>
     <div class="section-title">카테고리별 지출</div>
     <div id="catBreakdown"></div>
+    <div class="section-title">사용 시간과 해지 추천</div>
+    <div id="usageBox"></div>
   </div>
 
   <!-- 설정 -->
@@ -532,7 +554,219 @@
     });
   }
 
-  function renderAll() { renderHome(); renderAnalytics(); scheduleReminders(); }
+
+  // ===== 사용 시간(스크린 타임)과 해지 추천 =====
+  // 서비스 이름 -> 안드로이드 앱 패키지. 목록에 없으면 앱 이름으로 찾는다.
+  var SVC_PKGS = {
+    '넷플릭스': ['com.netflix.mediaclient'],
+    '유튜브 프리미엄': ['com.google.android.youtube', 'com.google.android.apps.youtube.music'],
+    '유튜브 뮤직': ['com.google.android.apps.youtube.music'],
+    '디즈니플러스': ['com.disney.disneyplus'],
+    '왓챠': ['com.frograms.wplay'],
+    '웨이브': ['kr.co.captv.pooqV2'],
+    '티빙': ['net.cj.cjhv.gs.tving'],
+    '쿠팡 와우': ['com.coupang.mobile', 'com.coupang.play'],
+    '스포티파이': ['com.spotify.music'],
+    '멜론': ['com.iloen.melon'],
+    '지니뮤직': ['com.ktmusic.geniemusic'],
+    '애플뮤직': ['com.apple.android.music'],
+    '노션': ['notion.id'],
+    'ChatGPT': ['com.openai.chatgpt'],
+    'Claude': ['com.anthropic.claude'],
+    'Google One': ['com.google.android.apps.subscriptions.red'],
+    'Instagram': ['com.instagram.android'],
+    'Discord': ['com.discord'],
+    'Surfshark': ['com.surfshark.vpnclient.android'],
+    'Duolingo': ['com.duolingo'],
+    'Roblox': ['com.roblox.client'],
+    'Canva': ['com.canva.editor'],
+    'Twitch': ['tv.twitch.android.app'],
+    'Tinder': ['com.tinder'],
+    'NordVPN': ['com.nordvpn.android'],
+    'Perplexity': ['ai.perplexity.app.android']
+  };
+  // 화면 사용 시간으로 판단하면 안 되는 서비스.
+  // bg: 화면을 끈 채 쓰는 서비스(음악, VPN). tool: 짧게 써도 가치가 큰 서비스(AI, 작업 도구). skip: 앱을 열 일이 거의 없는 서비스(클라우드).
+  var SVC_TYPE = {
+    '스포티파이': 'bg', '멜론': 'bg', '지니뮤직': 'bg', '플로': 'bg', '애플뮤직': 'bg', '유튜브 뮤직': 'bg',
+    'Surfshark': 'bg', 'NordVPN': 'bg',
+    'ChatGPT': 'tool', 'Claude': 'tool', 'Perplexity': 'tool', '노션': 'tool', 'Canva': 'tool', 'Adobe': 'tool', 'Microsoft 365': 'tool',
+    'Google One': 'skip', 'iCloud+': 'skip'
+  };
+  function agoTxt(t) { var d = Math.round((Date.now() - t) / 86400000); return d <= 0 ? '오늘' : d + '일 전'; }
+  function svcType(s) { var c = (window.SubParser && SubParser.canonical(s.name)) || s.name; return SVC_TYPE[c] || 'time'; }
+  var USAGE_MIN_DAYS = 7;
+  var usageMode = 'since';   // 'since' = 등록한 때부터, 'last30' = 지난 30일 미리 보기
+  var usageBusy = false;
+  var SAVED_KEY = 'subs_saved_v1';
+
+  function stPlugin() { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenTime; }
+  function nsp(x) { return String(x || '').toLowerCase().replace(/\s+/g, ''); }
+  function fmtMin(m) { m = Math.round(m); if (m < 60) return m + '분'; var h = Math.floor(m / 60), r = m % 60; return h + '시간' + (r ? ' ' + r + '분' : ''); }
+  function loadSaved() { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || { monthly: 0, items: [] }; } catch (e) { return { monthly: 0, items: [] }; } }
+  function storeSaved(v) { try { localStorage.setItem(SAVED_KEY, JSON.stringify(v)); } catch (e) {} }
+
+  // 등록 시각이 없는 구독은 지금부터 센다.
+  function ensureAddedAt() {
+    var changed = false, now = Date.now();
+    subs.forEach(function (s) { if (!s.addedAt) { s.addedAt = now; changed = true; } });
+    if (changed) saveSubs(subs);
+  }
+
+  function pkgsFor(s) {
+    var canon = (window.SubParser && SubParser.canonical(s.name)) || s.name;
+    return SVC_PKGS[canon] || SVC_PKGS[s.name] || [];
+  }
+
+  function matchUsage(s, apps) {
+    var pk = pkgsFor(s), key = nsp(s.name), canon = nsp((window.SubParser && SubParser.canonical(s.name)) || '');
+    var hit = apps.filter(function (a) {
+      if (pk.indexOf(a.pkg) !== -1) return true;
+      var l = nsp(a.label);
+      return l && l.length >= 2 && (l.indexOf(key) !== -1 || key.indexOf(l) !== -1 || (canon && (l.indexOf(canon) !== -1 || canon.indexOf(l) !== -1)));
+    });
+    var minutes = 0, last = 0, pkg = pk[0] || '';
+    hit.forEach(function (a) { minutes += a.minutes || 0; if (a.lastUsed > last) last = a.lastUsed; if (!pkg) pkg = a.pkg; });
+    return { minutes: minutes, last: last, pkg: pkg, found: hit.length > 0 };
+  }
+
+  // 한 달 기준으로 환산해서 유지 / 요금제 검토 / 해지 추천을 정한다.
+  function judge(s, u, days) {
+    var price = Number(s.price) || 0;
+    var monthMin = days > 0 ? u.minutes * 30 / days : u.minutes;
+    var perHour = monthMin > 0 ? price / (monthMin / 60) : Infinity;
+    var r = { monthMin: monthMin, perHour: perHour };
+    var type = svcType(s);
+    if (type === 'skip') {
+      r.tag = 'keep'; r.label = '판단 제외';
+      r.msg = '저장 공간처럼 앱을 열지 않아도 쓰는 서비스라 사용 시간으로 판단하지 않아요.';
+      return r;
+    }
+    if (days < USAGE_MIN_DAYS) {
+      r.tag = 'wait'; r.label = '기록 중';
+      r.msg = '등록 ' + (Math.floor(days) + 1) + '일째예요. ' + USAGE_MIN_DAYS + '일이 지나면 유지할지 해지할지 추천해 드려요.';
+      return r;
+    }
+    if (type === 'bg' || type === 'tool') {
+      var idle = u.last ? (Date.now() - u.last) / 86400000 : Infinity;
+      var limit = type === 'bg' ? 30 : 14;
+      var why = type === 'bg' ? '화면을 끈 채 쓰는 서비스라 사용 시간 대신 앱을 연 날짜로 판단해요. '
+                              : 'AI나 작업 도구는 짧게 써도 가치가 커서 사용 시간 대신 앱을 연 날짜로 판단해요. ';
+      if (idle > limit && idle > Math.min(days, 30) - 0.5) {
+        r.tag = 'check'; r.label = '해지 검토';
+        r.msg = why + (u.last ? Math.floor(idle) + '일 동안 앱을 열지 않았어요. ' : '이 기간에 앱을 연 적이 없어요. ') + '해지하면 1년에 ' + fmtWon(price * 12) + '을 아낄 수 있어요.';
+      } else {
+        r.tag = 'keep'; r.label = '유지';
+        r.msg = why + (u.last ? '마지막 실행은 ' + agoTxt(u.last) + '이에요. ' : '') + '꾸준히 쓰고 있어요.';
+      }
+      if (type === 'tool') r.msg += ' 컴퓨터에서 쓰는 시간은 포함되지 않아요.';
+      r.timeless = true;
+      return r;
+    }
+    if (monthMin < 60) {
+      r.tag = 'cut'; r.label = '해지 추천';
+      r.msg = (u.minutes === 0 ? '이 폰에서 한 번도 쓰지 않았어요. ' : '한 달에 ' + fmtMin(monthMin) + '쯤 쓰는 꼴이라 시간당 ' + fmtWon(perHour) + '이에요. ') +
+        '해지하면 1년에 ' + fmtWon(price * 12) + '을 아낄 수 있어요.';
+    } else if (perHour > 3000) {
+      r.tag = 'check'; r.label = '요금제 검토';
+      r.msg = '한 달에 ' + fmtMin(monthMin) + '쯤 써서 시간당 ' + fmtWon(perHour) + '이에요. 더 싼 요금제나 가족 요금제로 바꾸는 것을 고려해 보세요.';
+    } else {
+      r.tag = 'keep'; r.label = '유지';
+      r.msg = '한 달에 ' + fmtMin(monthMin) + '쯤 써서 시간당 ' + fmtWon(perHour) + '이에요. 잘 쓰고 있어요.';
+    }
+    return r;
+  }
+
+  function cancelUrl(pkg) {
+    return 'https://play.google.com/store/account/subscriptions' + (pkg ? '?package=' + encodeURIComponent(pkg) : '');
+  }
+
+  function renderUsage() {
+    var box = document.getElementById('usageBox');
+    if (!box) return;
+    var st = stPlugin();
+    var saved = loadSaved();
+    var savedHtml = saved.monthly > 0 ? '<div class="u-sum">해지로 아낀 금액: 월 <b>' + fmtWon(saved.monthly) + '</b>, 1년이면 <b>' + fmtWon(saved.monthly * 12) + '</b></div>' : '';
+    if (!st) {
+      box.innerHTML = savedHtml + '<div class="u-perm">사용 시간 분석은 안드로이드 앱에서만 볼 수 있어요. 컴퓨터 브라우저는 다른 앱의 사용 기록을 읽을 수 없어요.</div>';
+      return;
+    }
+    ensureAddedAt();
+    if (!subs.length) { box.innerHTML = savedHtml + '<p style="color:var(--text-muted); font-size:13px;">등록된 구독이 없어요.</p>'; return; }
+    if (usageBusy) return;
+    usageBusy = true;
+    st.hasPermission().then(function (p) {
+      if (!p.granted) {
+        box.innerHTML = savedHtml + '<div class="u-perm">구독한 앱을 얼마나 쓰는지 보려면 <b>사용 정보 접근</b>을 켜 주세요. 설정 화면이 열리면 목록에서 \'내 구독 관리\'를 찾아 허용으로 바꾸고 돌아오면 돼요. 사용 기록은 이 폰 안에서만 분석하고 밖으로 보내지 않아요.' +
+          '<div class="u-actions"><button class="u-btn go" id="usagePermBtn">사용 정보 접근 허용하기</button></div></div>';
+        document.getElementById('usagePermBtn').addEventListener('click', function () { st.openSettings(); });
+        usageBusy = false;
+        return;
+      }
+      ensureAddedAt();
+      var now = Date.now();
+      var jobs = subs.map(function (s) {
+        var opt = usageMode === 'last30' ? { days: 30 } : { since: s.addedAt };
+        return st.getUsage(opt).then(function (r) {
+          var days = usageMode === 'last30' ? 30 : (now - s.addedAt) / 86400000;
+          var u = matchUsage(s, r.apps || []);
+          return { s: s, u: u, j: judge(s, u, days) };
+        }, function () { return null; });
+      });
+      return Promise.all(jobs).then(function (rows) {
+        rows = rows.filter(Boolean);
+        var order = { cut: 0, check: 1, wait: 2, keep: 3 };
+        rows.sort(function (a, b) { return order[a.j.tag] - order[b.j.tag]; });
+        var cuts = rows.filter(function (r) { return r.j.tag === 'cut'; });
+        var cutSum = cuts.reduce(function (t, r) { return t + (Number(r.s.price) || 0); }, 0);
+        var html = '<div class="u-switch"><button data-mode="since" class="' + (usageMode === 'since' ? 'on' : '') + '">등록한 때부터</button>' +
+          '<button data-mode="last30" class="' + (usageMode === 'last30' ? 'on' : '') + '">지난 30일 미리 보기</button></div>';
+        html += savedHtml;
+        if (cuts.length) html += '<div class="u-sum">해지 추천 <b>' + cuts.length + '개</b>. 모두 해지하면 월 <b>' + fmtWon(cutSum) + '</b>, 1년이면 <b>' + fmtWon(cutSum * 12) + '</b>을 아낄 수 있어요.</div>';
+        rows.forEach(function (r) {
+          var lastTxt = r.u.last ? ' · 마지막 사용 ' + agoTxt(r.u.last) : '';
+          var since = usageMode === 'last30' ? '최근 30일' : '등록 후 ' + (Math.floor((now - r.s.addedAt) / 86400000) + 1) + '일';
+          html += '<div class="u-card"><div class="u-top"><span class="u-name">' + escapeHtml(r.s.name) + '</span><span class="u-tag ' + r.j.tag + '">' + r.j.label + '</span></div>' +
+            '<p class="u-stats">' + since + ' 동안 화면 사용 ' + fmtMin(r.u.minutes) + ' · 월 ' + fmtWon(r.s.price) + lastTxt + '</p>' +
+            '<p class="u-msg">' + r.j.msg + '</p>';
+          if (r.j.tag === 'cut' || r.j.tag === 'check') {
+            html += '<div class="u-actions"><button class="u-btn go" data-cancel="' + escapeHtml(r.u.pkg) + '">해지하러 가기</button>' +
+              '<button class="u-btn done" data-done="' + escapeHtml(r.s.id) + '">해지했어요</button></div>' +
+              '<p class="u-note">구글 플레이 구독 화면이 열려요. 거기서 \'구독 취소\'를 누르면 끝나요. 다른 곳에서 결제했다면 그 앱의 설정에서 해지해 주세요.</p>';
+          }
+          if (!r.u.found) html += '<p class="u-note">이 폰에서 앱을 찾지 못했어요. 다른 기기에서 쓰고 있다면 이 추천은 무시하세요.</p>';
+          html += '</div>';
+        });
+        box.innerHTML = html;
+        Array.prototype.forEach.call(box.querySelectorAll('[data-mode]'), function (b) {
+          b.addEventListener('click', function () { usageMode = b.getAttribute('data-mode'); renderUsage(); });
+        });
+        Array.prototype.forEach.call(box.querySelectorAll('[data-cancel]'), function (b) {
+          b.addEventListener('click', function () { st.openUrl({ url: cancelUrl(b.getAttribute('data-cancel')) }); });
+        });
+        Array.prototype.forEach.call(box.querySelectorAll('[data-done]'), function (b) {
+          b.addEventListener('click', function () {
+            var id = b.getAttribute('data-done');
+            var s = subs.filter(function (x) { return x.id === id; })[0];
+            if (!s) return;
+            var sv = loadSaved();
+            sv.monthly += Number(s.price) || 0;
+            sv.items.push({ name: s.name, price: s.price, at: Date.now() });
+            storeSaved(sv);
+            subs = subs.filter(function (x) { return x.id !== id; });
+            saveSubs(subs); renderAll();
+          });
+        });
+      });
+    }).catch(function () {
+      box.innerHTML = savedHtml + '<div class="u-perm">사용 시간을 읽지 못했어요. 잠시 후 다시 열어 주세요.</div>';
+    }).then(function () { usageBusy = false; });
+  }
+
+  // 설정에서 권한을 켜고 돌아오면 다시 읽는다.
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) renderUsage(); });
+
+  function renderAll() { renderHome(); renderAnalytics(); renderUsage(); scheduleReminders(); }
 
   // 결제 알림: 결제 하루 전과 당일 오전 9시에 기기 알림을 보낸다. 앞으로 6번의 결제일까지 미리 예약해 둔다.
   var reminderTimer = null;
